@@ -154,10 +154,50 @@
           ci-magit-dependencies =
             let
               withRequires = packages: lib.concatMap (p: [ p ] ++ withRequires (p.packageRequires or [ ])) packages;
+              # Older nixpkgs Magit sets buffer-local `process-environment' in
+              # `magit--with-temp-process-buffer', which Emacs 31's
+              # `tramp-local-environment-variable-p' treats as local and strips
+              # from remote processes (fixed upstream in magit/magit@1d6e3713).
+              ciMagit = epkgs.magit.overrideAttrs (old: {
+                postPatch = (old.postPatch or "") + ''
+                  substituteInPlace lisp/magit-git.el \
+                    --replace-fail \
+                      ${lib.escapeShellArg (lib.removeSuffix "\n" ''
+                        as for that macro."
+                          (declare (indent 0) (debug (body)))
+                          (let ((p (gensym)))
+                            `(let ((,p process-environment))
+                               (with-temp-buffer
+                                 (setq-local process-environment ,p)
+                                 ,@body))))
+                      '')} \
+                      ${lib.escapeShellArg (lib.removeSuffix "\n" ''
+                        as for that macro."
+                          (declare (indent 0) (debug (body)))
+                          (if (fboundp 'buffer-local-toplevel-value)
+                              (let ((top (make-symbol "def"))
+                                    (let (make-symbol "let")))
+                                `(let ((,top (condition-case nil
+                                                 (buffer-local-toplevel-value 'process-environment)
+                                               (void-variable
+                                                (default-toplevel-value 'process-environment))))
+                                       (,let process-environment))
+                                   (with-temp-buffer
+                                     (setq-local process-environment ,top)
+                                     (let ((process-environment ,let))
+                                       ,@body))))
+                            (let ((env (make-symbol "env")))
+                              `(let ((,env process-environment))
+                                 (with-temp-buffer
+                                   (let ((process-environment ,env))
+                                     ,@body))))))
+                      '')}
+                '';
+              });
             in
             pkgs.symlinkJoin {
               name = "tramp-rpc-ci-magit-dependencies";
-              paths = lib.unique (withRequires [ epkgs.magit ]);
+              paths = lib.unique (withRequires [ ciMagit ]);
             };
         }
       );
