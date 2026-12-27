@@ -36,6 +36,9 @@ pub(crate) fn dispatch(args: Vec<OsString>) -> Option<ExitCode> {
         Some("--serve") => None,
         Some("run") => Some(run(args[1..].to_vec())),
         Some("daemon") => Some(daemon_command(&args[1..])),
+        // The persistent-process daemon and its proxy (`crate::daemon`) need
+        // their arguments, which the handoff does not carry: run them here.
+        Some("--connect" | "--daemon") => None,
         _ => handoff_server(),
     }
 }
